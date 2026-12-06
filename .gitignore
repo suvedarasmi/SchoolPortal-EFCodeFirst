@@ -1,15 +1,24 @@
+# .NET / Visual Studio
 **/bin/
 **/obj/
-**/node_modules/
-**/dist/
-**/TestResults/
 .vs/
 .idea/
+*.user
+*.suo
+**/TestResults/
+
+# Node / Vite
+**/node_modules/
+**/dist/
+coverage/
+
+# Local environment and credentials
 .env
 .env.*
 !.env.example
-appsettings.Local.json
-
 **/appsettings.Development.json
-
-**/*.user
+**/appsettings.Local.json
+**/secrets.json
+# Generated logs
+*.log
+backend-test-log.txt

@@ -1,4 +1,5 @@
-
+using System.Net;
+using System.Net.Http.Json;
 using OpenQA.Selenium;
 using OpenQA.Selenium.Chrome;
 using OpenQA.Selenium.Support.UI;
@@ -6,19 +7,51 @@ using Xunit;
 
 namespace SchoolPortal.E2E;
 
+/// <summary>
+/// End-to-end browser tests: Selenium drives the real React app,
+/// which calls the real API and database.
+///
+/// Start SQL Server, the API and the React app first (see README),
+/// then run these as the final validation layer.
+///
+/// Environment variables:
+/// E2E_BASE_URL - React app (default http://localhost:5173)
+/// E2E_API_URL - API (default http://localhost:5080)
+/// E2E_HEADLESS=false - show the browser
+/// </summary>
 public class PortalE2ETests : IDisposable
 {
+    private const string Password = "Password123!";
+    private const string TokenKey = "schoolPortalToken";
+
+    private static readonly HttpClient Http = new(new HttpClientHandler
+    {
+        ServerCertificateCustomValidationCallback =
+            HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+    });
+
     private readonly IWebDriver driver;
 
     private readonly string baseUrl =
-        Environment.GetEnvironmentVariable("E2E_BASE_URL")
-        ?? "http://localhost:5173";
+        (Environment.GetEnvironmentVariable("E2E_BASE_URL")
+         ?? "http://localhost:5173").TrimEnd('/');
+
+    private readonly string apiUrl =
+        (Environment.GetEnvironmentVariable("E2E_API_URL")
+         ?? "http://localhost:5080").TrimEnd('/');
 
     public PortalE2ETests()
     {
         var options = new ChromeOptions();
 
-        options.AddArgument("--headless=new");
+        if (!string.Equals(
+                Environment.GetEnvironmentVariable("E2E_HEADLESS"),
+                "false",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            options.AddArgument("--headless=new");
+        }
+
         options.AddArgument("--window-size=1440,1000");
         options.AddArgument("--ignore-certificate-errors");
         options.AddArgument("--allow-insecure-localhost");
@@ -26,59 +59,228 @@ public class PortalE2ETests : IDisposable
         driver = new ChromeDriver(options);
     }
 
-    private void Register(string role)
+    public void Dispose()
     {
-        var suffix = Guid.NewGuid().ToString("N")[..10];
+        driver.Quit();
+        driver.Dispose();
+    }
+
+    private WebDriverWait Wait(int seconds = 20)
+    {
+        return new WebDriverWait(driver, TimeSpan.FromSeconds(seconds));
+    }
+
+    private void WaitForDashboard()
+    {
+        Wait().Until(d =>
+            d.PageSource.Contains("Good day", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void WaitForSignIn()
+    {
+        Wait().Until(d =>
+            d.PageSource.Contains("Sign in", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private void SetDateOfBirth(string date)
+    {
+        var dateInput = driver.FindElement(By.Name("dateOfBirth"));
+
+        ((IJavaScriptExecutor)driver).ExecuteScript(
+            """
+            const input = arguments[0];
+            const value = arguments[1];
+            const setter = Object.getOwnPropertyDescriptor(
+                window.HTMLInputElement.prototype, 'value'
+            ).set;
+
+            setter.call(input, value);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            """,
+            dateInput,
+            date);
+    }
+
+    private string Register(string designation)
+    {
+        var email =
+            $"{designation.ToLowerInvariant()}.{Guid.NewGuid().ToString("N")[..10]}@example.test";
 
         driver.Navigate().GoToUrl(baseUrl + "/register");
 
+        Wait().Until(d =>
+            d.FindElements(By.Name("name")).Count > 0);
+
         driver.FindElement(By.Name("name"))
-            .SendKeys("E2E " + role);
+            .SendKeys("E2E " + designation);
 
-        driver.FindElement(By.Name("dateOfBirth"))
-            .SendKeys("01011990");
-
-        driver.FindElement(By.Name("designation"))
-            .SendKeys(role);
+        SetDateOfBirth("1990-01-01");
 
         new SelectElement(
-            driver.FindElement(By.Name("role"))
-        ).SelectByText(role);
+            driver.FindElement(By.Name("designation")))
+            .SelectByText(designation);
 
         driver.FindElement(By.Name("email"))
-            .SendKeys($"{role.ToLowerInvariant()}.{suffix}@example.test");
+            .SendKeys(email);
 
         driver.FindElement(By.Name("password"))
-            .SendKeys("Password123!");
+            .SendKeys(Password);
 
         driver.FindElement(
-            By.CssSelector("form button[type='submit'], form button:not([type])")
-        ).Click();
+            By.CssSelector("form button[type='submit'], form button:not([type])"))
+            .Click();
 
-        new WebDriverWait(driver, TimeSpan.FromSeconds(15))
-            .Until(d => d.PageSource.Contains("Good day"));
+        WaitForDashboard();
+
+        return email;
+    }
+
+    private async Task<string> RegisterThroughApiAsync(string designation)
+    {
+        var email =
+            $"{designation.ToLowerInvariant()}.{Guid.NewGuid().ToString("N")[..10]}@example.test";
+
+        var response = await Http.PostAsJsonAsync(
+            $"{apiUrl}/api/Auth/register",
+            new
+            {
+                name = "E2E " + designation,
+                dateOfBirth = "1990-01-01",
+                designation,
+                email,
+                password = Password
+            });
+
+        response.EnsureSuccessStatusCode();
+
+        return email;
+    }
+
+    private void Login(string email, string password = Password)
+    {
+        driver.Navigate().GoToUrl(baseUrl + "/login");
+
+        Wait().Until(d =>
+            d.FindElements(By.Name("email")).Count > 0);
+
+        driver.FindElement(By.Name("email"))
+            .SendKeys(email);
+
+        driver.FindElement(By.Name("password"))
+            .SendKeys(password);
+
+        driver.FindElement(
+            By.CssSelector("form button[type='submit'], form button:not([type])"))
+            .Click();
+    }
+
+    private string? StoredToken()
+    {
+        return ((IJavaScriptExecutor)driver).ExecuteScript(
+            $"return window.localStorage.getItem('{TokenKey}');") as string;
     }
 
     private IWebElement WaitForRow(string name)
     {
-        var rowLocator = By.XPath(
-            $"//tr[contains(.,'{name}')]"
-        );
+        var rowLocator = By.XPath($"//tr[contains(.,'{name}')]");
 
-        return new WebDriverWait(driver, TimeSpan.FromSeconds(15))
-            .Until(d =>
-            {
-                var rows = d.FindElements(rowLocator);
-                return rows.Count > 0 ? rows[0] : null;
-            })!;
+        return Wait().Until(d =>
+        {
+            var rows = d.FindElements(rowLocator);
+            return rows.Count > 0 ? rows[0] : null;
+        })!;
     }
 
     [Fact]
-    public void UserCanRegisterAndReachDashboard()
+    public void UserCanRegisterAsStudentAndAsTeacher()
     {
         Register("Student");
 
+        Assert.Contains("Student access", driver.PageSource);
+
+        driver.FindElement(
+            By.XPath("//button[contains(.,'Sign out')]"))
+            .Click();
+
+        WaitForSignIn();
+
+        Register("Teacher");
+
+        Assert.Contains("Teacher access", driver.PageSource);
         Assert.Contains("Student records", driver.PageSource);
+    }
+
+    [Fact]
+    public async Task LoginStoresAJwtSession_ThatSurvivesRefresh_AndIsValidatedByTheApi()
+    {
+        var email = await RegisterThroughApiAsync("Student");
+
+        Login(email);
+        WaitForDashboard();
+
+        var token = StoredToken();
+
+        Assert.NotNull(token);
+        Assert.Equal(3, token!.Split('.').Length);
+
+        driver.Navigate().Refresh();
+        WaitForDashboard();
+
+        using var withToken = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"{apiUrl}/api/Records");
+
+        withToken.Headers.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer", token);
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await Http.SendAsync(withToken)).StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await Http.GetAsync($"{apiUrl}/api/Records")).StatusCode);
+
+        using var studentWrite = new HttpRequestMessage(
+            HttpMethod.Post,
+            $"{apiUrl}/api/Records")
+        {
+            Content = JsonContent.Create(new
+            {
+                studentName = "Hacker",
+                email = "hacker@example.test",
+                course = "None",
+                grade = 10
+            })
+        };
+
+        studentWrite.Headers.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer", token);
+
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await Http.SendAsync(studentWrite)).StatusCode);
+    }
+
+    [Fact]
+    public async Task LoginWithAWrongPasswordShowsAnErrorAndDoesNotSignIn()
+    {
+        var email = await RegisterThroughApiAsync("Student");
+
+        Login(email, "WrongPassword1!");
+
+        var alert = Wait().Until(d =>
+        {
+            var found = d.FindElements(By.CssSelector("[role='alert']"));
+            return found.Count > 0 ? found[0] : null;
+        })!;
+
+        Assert.Contains("Invalid email or password", alert.Text);
+        Assert.DoesNotContain("Good day", driver.PageSource);
+        Assert.Null(StoredToken());
     }
 
     [Fact]
@@ -102,43 +304,39 @@ public class PortalE2ETests : IDisposable
             .SendKeys("85");
 
         driver.FindElement(
-            By.XPath("//button[contains(.,'Add record')]")
-        ).Click();
+            By.XPath("//button[contains(.,'Add record')]"))
+            .Click();
 
-        // Wait until the actual table row appears.
         var row = WaitForRow(name);
 
-        row.FindElement(
-            By.XPath(".//button[contains(.,'Edit')]")
-        ).Click();
+        Assert.Contains("Physics", row.Text);
 
-        var nameBox = driver.FindElement(
-            By.Name("studentName")
-        );
+        row.FindElement(
+            By.XPath(".//button[contains(.,'Edit')]"))
+            .Click();
+
+        var nameBox = driver.FindElement(By.Name("studentName"));
 
         nameBox.Clear();
         nameBox.SendKeys(name + " Updated");
 
         driver.FindElement(
-            By.XPath("//button[contains(.,'Update record')]")
-        ).Click();
+            By.XPath("//button[contains(.,'Update record')]"))
+            .Click();
 
-        // Wait for the updated table row.
         row = WaitForRow(name + " Updated");
 
         row.FindElement(
-            By.XPath(".//button[contains(.,'Delete')]")
-        ).Click();
+            By.XPath(".//button[contains(.,'Delete')]"))
+            .Click();
 
         driver.SwitchTo().Alert().Accept();
 
-        // Wait until the deleted row disappears.
-        var updatedRowLocator = By.XPath(
-            $"//tr[contains(.,'{name} Updated')]"
-        );
+        var deletedRow =
+            By.XPath($"//tr[contains(.,'{name} Updated')]");
 
-        new WebDriverWait(driver, TimeSpan.FromSeconds(15))
-            .Until(d => d.FindElements(updatedRowLocator).Count == 0);
+        Wait().Until(d =>
+            d.FindElements(deletedRow).Count == 0);
     }
 
     [Fact]
@@ -147,8 +345,17 @@ public class PortalE2ETests : IDisposable
         Register("Student");
 
         Assert.Contains("read-only access", driver.PageSource);
+
+        Assert.Empty(driver.FindElements(
+            By.XPath("//button[contains(.,'Add record')]")));
+
+        Assert.Empty(driver.FindElements(
+            By.XPath("//button[contains(.,'Edit')]")));
+
+        Assert.Empty(driver.FindElements(
+            By.XPath("//button[contains(.,'Delete')]")));
+
         Assert.DoesNotContain("Add student record", driver.PageSource);
-        Assert.DoesNotContain("Delete", driver.PageSource);
     }
 
     [Fact]
@@ -156,18 +363,21 @@ public class PortalE2ETests : IDisposable
     {
         Register("Student");
 
-        driver.FindElement(
-            By.XPath("//button[contains(.,'Sign out')]")
-        ).Click();
+        Assert.NotNull(StoredToken());
 
-        new WebDriverWait(driver, TimeSpan.FromSeconds(10))
-            .Until(d => d.PageSource.Contains("Sign in"));
+        driver.FindElement(
+            By.XPath("//button[contains(.,'Sign out')]"))
+            .Click();
+
+        WaitForSignIn();
 
         Assert.Contains("Sign in", driver.PageSource);
-    }
+        Assert.Null(StoredToken());
 
-    public void Dispose()
-    {
-        driver.Quit();
+        driver.Navigate().GoToUrl(baseUrl + "/");
+
+        WaitForSignIn();
+
+        Assert.DoesNotContain("Good day", driver.PageSource);
     }
 }

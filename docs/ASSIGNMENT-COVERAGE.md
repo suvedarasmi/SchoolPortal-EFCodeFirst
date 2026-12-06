@@ -1,29 +1,32 @@
-# Web App 2 — Coverage against the supplied two-page assignment
+# Web App 2 - coverage against the assignment (EF Code First)
 
-| Assignment item | Project implementation |
+| Assignment requirement | Where it is implemented |
 |---|---|
-| Visual Studio Community, ASP.NET Core Web API, SQL Server, React | Backend solution and React/Vite frontend |
-| Git + GitHub source control | `.gitignore` included; repository can be initialized and pushed by the student |
-| EF Core Code First entities and DbContext | `Models/` and `Data/SchoolPortalDbContext.cs` |
-| Migrations: add, update and remove | EF CLI workflow documented in README; generate `InitialCreate` locally |
-| Fluent API / Data Annotations and relationships | Fluent API constraints, unique email index, precision, FK/navigation property; DTO validation attributes |
-| Seed data | `HasData` provides two initial student records through the initial migration |
-| Backend xUnit + Moq | Auth service tests and repository-mocked CRUD service tests |
-| Arrange–Act–Assert | Used in backend unit tests |
-| Frontend Jest + React Testing Library | Auth form and Dashboard tests |
-| API success and error response handling | Dashboard tests cover successful GET/create and failed GET |
-| Student/Teacher role-based UI | Dashboard renders CRUD controls only for Teacher |
-| Selenium WebDriver with C# and xUnit | Four browser E2E tests |
-| Registration/login | Browser registration and dashboard assertion |
-| Teacher CRUD via browser | Browser creates, edits and deletes a student record |
-| Student read-only enforcement | Browser verifies no create/delete UI; API also protects mutation routes by role |
-| Logout | Browser test signs out and verifies login view |
-| IIS Express / local IIS deployment | IIS Express profile and deployment instructions included |
-| JWT and password hashing | JWT role claims and BCrypt hashes |
-| Student read-only; Teacher CRUD | Enforced on API endpoints, not only in React |
+| Visual Studio, ASP.NET Core Web API, SQL Server, React | `backend/` solution, `frontend/` Vite app |
+| Platform: Windows web app, .NET, IIS Express | `launchSettings.json` IIS Express profile; README sections 3 and 7 |
+| Git + GitHub (check-in/out, push/pull) | `.gitignore`, README section 8 (**you must commit and push**) |
+| EF Core Code First, models first, EF generates the schema | `Models/`, `Data/SchoolPortalDbContext.cs`, `Migrations/` |
+| Migrations: Add-Migration, Update-Database, Remove-Migration | `InitialCreate` included; all commands in README section 2 |
+| DbContext with relationships, constraints, seed data (Fluent API) | `OnModelCreating`: required/length rules, unique email index, `decimal(5,2)`, FK with `SetNull`, `HasData` (2 records) |
+| Connection string in appsettings.json | `appsettings.json` (`DefaultConnection`) |
+| JWT, role-based authorization, hashed passwords | `TokenService`, `[Authorize(Roles="Teacher")]`, BCrypt in `AuthService` |
+| Registration: Name, DOB, Designation (Teacher/Student), Email, Password | `RegisterRequest`, `AuthForm` (Designation dropdown) |
+| CRUD (Teacher), Read (Student and Teacher) | `RecordsController`, `StudentRecordService`, `Dashboard.jsx` |
+| React + Axios, JWT sent in HTTP headers, role-based UI | `api/client.js` request interceptor, `Dashboard.jsx` (Teacher vs Student) |
+| Backend xUnit + Moq, AAA, mock repository, >= 5 tests: valid, edge/invalid, exceptions | `SchoolPortal.Tests` (40 cases) |
+| Backend: role-based access (Students cannot CRUD, Teachers can) | `RoleAuthorizationTests` |
+| Frontend Jest + RTL, >= 2 components/services; success, error, role-based visibility | `frontend/src/__tests__` (34 tests) |
+| Selenium WebDriver in C# + xUnit, separate project, >= 4 tests, Chrome | `e2e/SchoolPortal.E2E` (6 tests) |
+| Selenium: registration (Student and Teacher) | `UserCanRegisterAsStudentAndAsTeacher` |
+| Selenium: login and JWT session validation | `LoginStoresAJwtSession_...`, `LoginWithAWrongPassword...` |
+| Selenium: Teacher CRUD via UI | `TeacherCanCreateUpdateAndDeleteRecord` |
+| Selenium: Student read-only (buttons hidden) | `StudentHasReadOnlyAccess` |
+| Selenium: logout | `UserCanLogout` |
+| Local IIS deployment | README section 7 |
 
-## Important execution notes
-- Run `dotnet ef migrations add InitialCreate` and `dotnet ef database update` before first launch.
-- Selenium tests require the API, SQL Server and React frontend to be running. They create unique accounts; the CRUD test removes its temporary record.
-- Teacher self-registration is enabled for assignment demonstration; production teacher provisioning should be restricted.
-- Tests are supplied but have not been executed in the packaging environment. Run all three test suites locally before submission and retain the results.
+## Before you submit
+- [ ] `dotnet ef database update` succeeds and the seed records appear
+- [ ] `dotnet test` (backend) and `npm test` (frontend) pass on your machine
+- [ ] With the API and React app running, the Selenium tests pass
+- [ ] Commit and push to GitHub and add the repository link to your submission
+- [ ] Zip WITHOUT `bin`, `obj`, `.vs`, `node_modules`, `dist`
