@@ -1,0 +1,6 @@
+using Microsoft.EntityFrameworkCore; using SchoolPortal.Api.Data; using SchoolPortal.Api.DTOs; using SchoolPortal.Api.Models;
+namespace SchoolPortal.Api.Services;
+public class AuthService(SchoolPortalDbContext db,TokenService tokens) {
+ public async Task<AuthResponse?> Register(RegisterRequest r) { if(r.DateOfBirth>DateOnly.FromDateTime(DateTime.UtcNow)) throw new ArgumentException("Date of birth cannot be in the future."); if(r.Role=="Teacher" && r.DateOfBirth> DateOnly.FromDateTime(DateTime.UtcNow.AddYears(-18))) throw new ArgumentException("Teachers must be at least 18 years old."); var email=r.Email.Trim().ToLowerInvariant(); if(await db.Users.AnyAsync(x=>x.Email==email)) return null; var u=new User{Name=r.Name.Trim(),DateOfBirth=r.DateOfBirth,Designation=r.Designation.Trim(),Email=email,PasswordHash=BCrypt.Net.BCrypt.HashPassword(r.Password),Role=r.Role}; db.Users.Add(u); await db.SaveChangesAsync(); var(t,e)=tokens.Create(u); return new(t,u.Name,u.Email,u.Role,e); }
+ public async Task<AuthResponse?> Login(LoginRequest r) { var u=await db.Users.SingleOrDefaultAsync(x=>x.Email==r.Email.Trim().ToLowerInvariant()); if(u==null || !BCrypt.Net.BCrypt.Verify(r.Password,u.PasswordHash)) return null; var(t,e)=tokens.Create(u); return new(t,u.Name,u.Email,u.Role,e); }
+}

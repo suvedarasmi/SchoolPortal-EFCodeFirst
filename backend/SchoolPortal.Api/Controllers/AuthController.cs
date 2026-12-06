@@ -1,0 +1,3 @@
+using Microsoft.AspNetCore.Mvc; using SchoolPortal.Api.DTOs; using SchoolPortal.Api.Services;
+namespace SchoolPortal.Api.Controllers;
+[ApiController][Route("api/[controller]")] public class AuthController(AuthService auth):ControllerBase { [HttpPost("register")] public async Task<IActionResult> Register(RegisterRequest r){try{var result=await auth.Register(r);return result==null?Conflict(new{message="Email is already registered."}):Ok(result);}catch(ArgumentException e){return BadRequest(new{message=e.Message});}} [HttpPost("login")] public async Task<IActionResult> Login(LoginRequest r){var result=await auth.Login(r);return result==null?Unauthorized(new{message="Invalid email or password."}):Ok(result);} }
